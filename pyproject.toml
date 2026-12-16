@@ -35,3 +35,10 @@ select = ["E", "F", "I", "UP"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# Include platform-specific YAML rule files when building the package.
+[tool.setuptools.package-data]
+configguard = [
+    "rules/linux_ssh/*.yaml",
+    "rules/cisco_ios/*.yaml",
+]

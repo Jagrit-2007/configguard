@@ -1,65 +1,85 @@
+
 # ConfigGuard
 
-**An offline security-configuration linter for Linux and network-device configuration files.**
+**Understand. Detect. Secure.**
 
-> Project status: Planning / initial development. The features below describe the intended first version; they should not be presented as already implemented until they are working and tested.
+An offline security-configuration linter for Linux systems and network devices.
 
 ## What is ConfigGuard?
 
-ConfigGuard is a Python command-line tool planned to analyse supported configuration files and identify potentially insecure settings. It will compare parsed settings against community-maintained security rules and report what was detected, why it may be risky, and what change is recommended.
+ConfigGuard is a Python-based command-line tool designed to audit configuration files against documented, platform-specific security baselines.
 
-The tool is designed for offline, read-only analysis of files supplied by the user. It will not connect to live hosts or network devices, inspect live traffic, or modify configuration files.
+It identifies potentially risky configuration settings, explains their security implications, and provides detailed remediation guidance.
 
-## Why are we building it?
+ConfigGuard performs offline, read-only analysis of user-supplied configuration files. It does not connect to live systems or automatically modify configurations.
 
-Linux systems and network devices can continue working normally while still containing settings that introduce avoidable security risks. Finding those settings requires familiarity with platform-specific configuration syntax and security practices. ConfigGuard aims to make selected checks easier to run and easier to understand by combining automated rule evaluation with clear explanations and remediation guidance.
+## Project Versions
 
-## Initial supported formats
+ConfigGuard is planned in two platform-focused versions.
 
-- **Linux OpenSSH:** server configuration, beginning with `sshd_config`.
-- **Cisco IOS:** plain-text IOS-style running configurations.
+### Version 1 – Linux OpenSSH Security Auditor
 
-These are the initial formats, not a claim of support for every version or configuration feature. Supported syntax and rule coverage will be documented as implementation progresses.
+The first version focuses on Linux OpenSSH server configuration files, beginning with `sshd_config`.
 
-## Planned workflow
+It uses a built-in Linux SSH security baseline containing documented rules, evaluation conditions, and step-by-step remediation guidance.
 
-1. The user selects a supported configuration file.
-2. The matching parser reads the file and extracts settings and context.
-3. The parsed settings are placed into a shared structured representation.
-4. The rule engine evaluates the representation against the platform's rule pack.
-5. ConfigGuard reports findings with severity, rationale, and recommended remediation.
+**Status:** Active development.
 
-## Planned capabilities
+### Version 2 – Cisco IOS Security Auditor
 
-- Offline analysis of supported configuration files.
-- Separate OpenSSH and Cisco IOS-style parsers.
-- A shared configuration representation and reusable rule engine.
-- Community-maintained YAML rule packs, with optional Python checks for complex logic.
-- Terminal, JSON, and Markdown reports.
-- Sensitive-value redaction in reports.
-- GitHub Actions integration for configuration repositories.
+The second version will extend ConfigGuard to Cisco IOS-style network-device configuration files.
 
-## Initial technology stack
+It will introduce a separate Cisco IOS parser, security baseline, YAML rule pack, and remediation guidance.
+
+**Status:** Planned.
+
+## How It Works
+
+Each version follows its own platform-specific audit pipeline:
+
+1. Accept and validate the supplied configuration file.
+2. Parse the file using the appropriate platform parser.
+3. Convert extracted settings into a structured representation.
+4. Load the corresponding platform security rules.
+5. Evaluate the configuration against those rules.
+6. Generate findings and remediation guidance.
+7. Present the audit results.
+
+## Technology Stack
 
 - Python 3.10+
 - PyYAML
-- Python standard library
 - pytest
 - Ruff
 - Git and GitHub
 - GitHub Actions
 
-## Project scope and boundaries
+## Project Scope
 
-ConfigGuard is a configuration-file linter. It is not a network scanner, penetration-testing framework, live monitoring system, or automatic hardening tool. It will not apply changes to a user's files or devices. A finding is a rule-based indication that a setting may be risky; the context and assumptions behind each rule must be documented.
+- Offline configuration-file analysis.
+- Platform-specific security baselines and rule packs.
+- Read-only auditing.
+- Detailed manual remediation guidance.
+- Terminal, JSON, and Markdown reporting as implementation progresses.
 
-## Project documentation
+ConfigGuard is not a network scanner, penetration-testing framework,
+live monitoring system, or automatic hardening tool.
 
-See [the Project Blueprint](docs/PROJECT_BLUEPRINT.md) for the detailed problem statement, goals, architecture, technology choices, rule design, roadmap, deliverables, and contribution areas.
+## Documentation
 
-## Development approach
+- [Project Blueprint](docs/PROJECT_BLUEPRINT.md)
+- [Linux Server Security Baseline](docs/LINUX_SERVER_BASELINE.md)
 
-The first end-to-end milestone will focus on one OpenSSH configuration file: parse selected directives, evaluate a small number of tested rules, and produce a terminal report. Once that workflow is understood and stable, development will expand the SSH rule pack and then add the Cisco IOS-style parser and rule pack.
+The Cisco IOS policy documentation will be added during Version 2 development.
+
+## Development Roadmap
+
+1. Complete the Linux OpenSSH parser and baseline.
+2. Implement and test the Linux SSH evaluation pipeline.
+3. Add reporting and supporting capabilities.
+4. Design and implement the Cisco IOS parser and baseline.
+5. Implement and test the Cisco IOS evaluation pipeline.
+6. Stabilise the project and prepare releases.
 
 ## Contributions
 

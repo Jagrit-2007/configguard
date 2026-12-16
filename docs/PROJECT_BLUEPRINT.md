@@ -1,412 +1,576 @@
-**Working description:** An offline security-configuration linter for Linux and network-device configuration files  
-**Document status:** Project planning baseline  
-**Initial implementation scope:** OpenSSH server configuration and Cisco IOS-style running configuration  
+# ConfigGuard — Project Blueprint and Technical Plan
+
+**Working description:** An offline security-configuration linter for Linux systems and network devices  
+**Document status:** Project planning baseline; implementation is in progress  
+**Current development focus:** Version 1 — Linux OpenSSH configuration auditing  
+**Future direction:** Version 2 — Cisco IOS configuration auditing, to be designed after V1  
 **Primary language:** Python 3.10+
 
 ---
 
-# Executive Summary
+# 1. Executive Summary
 
-ConfigGuard is a Python command-line tool that checks supported system and network-device configuration files for potentially insecure settings. It compares the settings it can understand against a set of community-maintained security rules. When a rule identifies a concern, ConfigGuard produces a finding that explains what was detected, why it may be risky, and what configuration change is recommended.
+ConfigGuard is a Python command-line tool planned to inspect supported configuration files and identify settings that conflict with a documented security baseline. It explains what was detected, why the setting may matter, and what an administrator should review or change.
 
-The first version is deliberately focused on two configuration formats:
+The project is intended to grow in two platform-focused versions:
 
-1. **Linux OpenSSH server configuration**, beginning with `sshd_config`.
-2. **Cisco IOS-style network-device configuration**, beginning with plain-text `running-config` files.
+1. **Version 1 — Linux OpenSSH:** Audit supported SSH server configuration, beginning with `sshd_config`.
+2. **Version 2 — Cisco IOS:** Add support for Cisco IOS-style configuration files after the Linux SSH implementation is working and tested.
 
-ConfigGuard is designed to work offline. It analyses files supplied by the user; it does not need to log in to a Linux host or network device, capture live traffic, or send configuration data to an external service. It reports recommendations but does not edit the source configuration.
+This blueprint defines the project architecture and the current V1 approach. It does **not** define a Cisco IOS pipeline, Cisco policy, or Cisco YAML schema. Those will be designed during V2 rather than guessed in advance.
 
-The project will use a modular design: format-specific parsers feed a shared configuration representation; a rule engine evaluates that representation; and a reporting component presents the results. This design keeps the core application separate from individual platform rules and makes it possible to add more configuration formats later without redesigning the whole tool.
+ConfigGuard is designed for offline, read-only analysis of configuration files supplied by the user. It does not log in to live systems, scan networks, inspect live traffic, create accounts, install keys, restart services, or automatically change configurations. It runs using the current user's permissions and does not require `sudo` just to perform an audit. If the supplied file is not readable, it reports a permission error instead of trying to elevate privileges.
 
-# The Problem We Are Addressing
+The central idea is that ConfigGuard reads what it can reliably understand from a configuration file, compares those observations with the selected built-in policy rules, and reports the result. Where a safe change depends on facts outside the file—such as whether an administrator account exists or whether a public key login actually works—the tool must say that manual verification is required. It must not guess.
 
-## What is a misconfigured system or device?
+# 2. The Problem We Are Addressing
 
-A system or network device is misconfigured, from a security perspective, when one or more of its settings create avoidable exposure or do not follow the security policy intended for that environment. The device may still operate normally. The concern is that a setting can make unauthorised access, information exposure, or misuse more likely.
+## 2.1 What is a misconfigured system?
 
-Examples include:
+A system can be misconfigured from a security perspective when one or more settings create avoidable exposure or conflict with the security policy intended for that environment. The system may continue working normally even though a setting introduces unnecessary risk.
 
-- A Linux SSH service permitting direct remote login to the root account when that is not appropriate for the server's security policy.
-- A network device allowing Telnet for remote administration, even though Telnet does not protect the session with encryption.
-- A network device using a known or default SNMP community string.
-- A switch configuration missing a port-security control that the organisation expects to use.
+For example, an SSH server may permit direct remote root login, allow an authentication method that the organisation does not intend to use, or have an authentication setting that conflicts with the intended access policy.
 
-Whether a setting is actually wrong can depend on the device's role and the surrounding configuration. For example, a setting that is appropriate on a router may be unsuitable on a regular workstation. ConfigGuard must therefore explain the assumptions behind a finding and avoid treating every unusual value as a universal vulnerability.
+Whether a setting is inappropriate can depend on the machine's role and the surrounding environment. A configuration that is suitable for one system may be unsuitable for another. ConfigGuard must therefore document the assumptions behind each rule and avoid describing every policy difference as a universal vulnerability.
 
-## Why can this be difficult to identify?
+## 2.2 Why can this be difficult to identify?
 
-Configuration formats differ between operating systems and network platforms. Administrators and learners need to know which directives matter, what values they have, how settings interact, and what security consequences may follow. Manually reviewing many files can be time-consuming, inconsistent, and difficult for people who are still learning the platforms.
+Configuration formats have their own syntax, defaults, precedence rules, and context. Administrators need to understand which settings matter, how they interact, and what operational effects a change may have. Manual review can be slow and inconsistent, especially for students and people who are still learning system administration.
 
-A user may be able to open a configuration file but still need help answering four questions:
+A user reviewing a configuration needs to understand:
 
 1. Which setting deserves attention?
-2. Why might that setting be risky?
-3. Under what assumptions is it considered risky?
-4. What change is recommended, and what should be checked before applying it?
+2. What value or state does the security baseline expect?
+3. Why does that expectation exist, and under what assumptions?
+4. What should be checked before changing the setting?
+5. How can the change be validated, and how can it be rolled back if it causes a problem?
 
-## The problem statement
+## 2.3 Problem statement
 
-Linux systems and network devices rely on configuration files to control remote access and other operational behaviour. Some configuration choices can introduce security weaknesses, but identifying them requires familiarity with platform-specific configuration syntax and security practices. Manual reviews can be slow and inconsistent, particularly for students, lab users, and small IT teams. There is a need for a lightweight, offline tool that can inspect selected configuration files, check them against documented security rules, explain the significance of potential issues, and recommend appropriate remediation.
+Linux systems rely on configuration files to control services such as remote administration. Some configuration choices can introduce security weaknesses, but identifying them requires familiarity with platform-specific syntax and security practices. There is a need for a lightweight, offline tool that can inspect selected configuration files, compare supported settings with documented security rules, explain potential concerns, and provide practical remediation guidance without changing the user's system.
 
-# The Proposed Solution
+# 3. Proposed Solution
 
-ConfigGuard will provide a command-line workflow for analysing supported configuration files.
+ConfigGuard will provide a command-line workflow for analysing supported configuration files. For V1, the user selects the OpenSSH audit mode and supplies a path to an SSH server configuration file. ConfigGuard validates the input, reads the file, parses supported directives, loads the built-in Linux SSH baseline, evaluates the rules, and generates a report.
 
-At a high level, the user selects a configuration file and the relevant platform. ConfigGuard reads the file, parses the settings it supports, represents those settings in a structured form, and evaluates them against the matching security rule pack. It then produces a report containing any findings.
-
-Each finding is intended to include:
+A result should include, where applicable:
 
 - A unique rule identifier and short title.
-- A severity level.
-- The affected configuration setting or context.
-- A plain-English explanation of the concern.
-- The security rationale: why the setting may matter.
-- A recommended configuration change or remediation step.
-- A reference or note describing the rule's assumptions, where applicable.
+- The evaluation outcome and rule severity.
+- The affected directive and observed value.
+- The source location, such as a line number, when available.
+- A plain-English explanation of the finding.
+- The baseline expectation and why it was selected.
+- Assumptions or limitations relevant to the result.
+- Remediation prerequisites and manual steps.
+- Validation and rollback guidance.
+- References to relevant documentation.
 
-The tool is advisory. It helps users review configurations; it does not make changes on their behalf.
+ConfigGuard is advisory. It reports what it can determine from the supplied file and explains what a human administrator must verify separately. It does not perform remediation itself.
 
-# Initial Scope: What ConfigGuard Will Support
+# 4. Project Versions and Current Scope
 
-## Linux OpenSSH configuration
+## 4.1 Version 1 — Linux OpenSSH Security Auditor
 
-The first Linux parser will focus on the OpenSSH server configuration format, beginning with `sshd_config`.
+**Target input:** Linux OpenSSH server configuration, beginning with `sshd_config`.  
+**Human-readable policy:** `docs/LINUX_SERVER_BASELINE.md`  
+**Machine-readable rules:** `src/configguard/rules/linux_ssh/baseline.yaml`  
+**Development priority:** Current implementation focus.
 
-The initial Linux SSH rule pack will cover relevant settings such as:
+V1 will use one built-in, documented Linux SSH security baseline. The initial proposed rules are:
 
-- Whether direct root login over SSH is permitted.
-- Whether password authentication is enabled.
-- Whether empty-password authentication is permitted.
-- The configured limit on authentication attempts.
-- Other selected SSH server directives where the security rationale and expected behaviour can be clearly documented and tested.
+| Rule ID | Directive | Baseline expectation | Important qualification |
+|---|---|---|---|
+| `SSH-001` | `PermitRootLogin` | `no` | The baseline assumes administration through named, non-root accounts. |
+| `SSH-002` | `PermitEmptyPasswords` | `no` | Its practical effect depends on the effective authentication configuration. |
+| `SSH-003` | `PasswordAuthentication` | `no` | This is a public-key-oriented baseline choice, not a universal requirement for every SSH environment. |
+| `SSH-004` | `PubkeyAuthentication` | `yes` | This permits public-key authentication; it does not prove a user's key is installed or works. |
 
-The exact rule set will be selected and validated during development. A rule should only be included when its detection logic, rationale, assumptions, and recommended remediation can be explained and tested.
+These are proposed baseline expectations. They must be reviewed against the supported OpenSSH versions, implemented, and tested before being described as stable checks.
 
-## Cisco IOS-style network-device configuration
+The baseline assumes a general-purpose Linux server that requires SSH administration, uses named non-root administrator accounts, and intends to use public-key-oriented administration. A person applying changes must have a tested alternative access path. The assumptions and limitations are documented in `LINUX_SERVER_BASELINE.md`.
 
-The first network-device parser will focus on Cisco IOS-style plain-text running configurations.
+The initial parser focuses on explicitly supported directives in the supplied file. It must preserve source locations and directive order. It must not silently assume that missing directives, included files, conditional blocks, duplicate directives, or unsupported syntax have been fully evaluated. Where the effective value cannot be determined reliably, the result must reflect that limitation.
 
-The initial Cisco IOS rule pack will cover selected network-device security practices such as:
+## 4.2 Version 2 — Cisco IOS Security Auditor (Future)
 
-- Use of Telnet for remote access through VTY lines.
-- Presence of known or default SNMP community strings.
-- Whether port-security configuration is present in contexts where it is expected.
-- Other selected management-plane or switch-hardening settings that can be assessed reliably from the supplied configuration.
+Cisco IOS support is a planned second platform version. It will have a separate parser, policy document, YAML rule pack, remediation guidance, and tests. Those details will be researched and designed after the V1 Linux SSH workflow is implemented and tested.
 
-Cisco IOS is the first network-device format, not the whole identity of ConfigGuard. The parser and rule interfaces should be designed so that additional network-device formats can be considered later.
+No Cisco IOS pipeline, policy, rule definitions, or implementation details are specified in this current V1-focused blueprint. Cisco-specific files do not need to be created as part of the present Linux SSH work.
 
-## What the first version will not attempt
+## 4.3 Boundaries for the current project
 
-To keep the project achievable and maintainable, the first version will not attempt to:
+The current V1 tool will not:
 
-- Connect to or log in to live Linux hosts, routers, or switches.
+- Connect to or log in to a live Linux host.
 - Scan networks, ports, or running services.
 - Capture or inspect live network traffic.
 - Exploit vulnerabilities or perform penetration testing.
-- Automatically edit, rewrite, or apply configuration files.
-- Claim that a configuration is completely secure or compliant with every standard.
-- Support every Linux configuration file or every network-device vendor from the beginning.
+- Automatically edit or apply SSH configuration changes.
+- Create or delete users, change group membership, or grant privileges.
+- Generate or install SSH keys.
+- Restart or reload SSH services.
+- Claim that a configuration is completely secure or compliant with every external standard.
 
-These boundaries are important: ConfigGuard is a configuration-file linter, not a network scanner, penetration-testing framework, or automatic hardening system.
+The tool reads the file using the current user's permissions. It does not automatically request elevated privileges. An administrator may need appropriate privileges later when manually applying a recommended change or running an operating-system-level validation command.
 
-# Intended Users and Use Cases
+# 5. How ConfigGuard Will Work — V1 Workflow
 
-## Students and learners
+This section describes the planned Linux OpenSSH audit pipeline. It is the main end-to-end workflow that should be implemented first.
 
-Students learning Linux administration, SSH, networking, or network-device configuration can use sample configuration files to understand common security mistakes and the reasoning behind recommended settings.
+An illustrative future command is:
 
-## Campus and teaching labs
+```bash
+configguard audit --platform openssh --file ./sshd_config
+```
 
-Instructors or lab maintainers can review configuration examples and use the findings as a learning aid when teaching secure configuration practices.
+This command is an example of the intended interface; it is not a claim that the CLI command is already implemented.
 
-## Small IT teams and administrators
+```text
+USER COMMAND
+    |
+    v
+CLI / INPUT VALIDATION
+    |  - validate command and selected platform
+    |  - check that the path exists and refers to a supported file
+    |  - check that the current user can read the file
+    v
+FILE READER
+    |  - read the supplied file without changing it
+    |  - retain source lines and positions
+    v
+OPENSSH CONFIGURATION PARSER
+    |  - identify supported SSH directives and values
+    |  - retain line numbers and directive order
+    |  - identify duplicates and unsupported/conditional content
+    v
+SSH CONFIGURATION MODEL
+    |  - structured directives, values, context, and source locations
+    |
+    +-------------------------------+
+    |                               |
+    v                               v
+LINUX SSH RULE LOADER          LINUX SSH BASELINE
+    |                          baseline.yaml
+    |  - load YAML              - expected values
+    |  - validate structure     - rule conditions and metadata
+    +----------------+--------------+
+                     |
+                     v
+                 EVALUATOR
+                     |  - compare observed configuration with rules
+                     |  - consider supported rule conditions
+                     |  - avoid guessing when evidence is incomplete
+                     v
+        PASS / FINDING / REVIEW / NOT EVALUATED
+                     |
+                     v
+          REMEDIATION GUIDANCE
+          - prerequisites to verify
+          - manual recommended steps
+          - validation checks
+          - rollback guidance
+                     |
+                     v
+                  REPORTER
+             terminal / JSON / Markdown
+```
 
-A small team can review supported configuration files before using them, or periodically check configuration files stored in a controlled repository.
+The parser and rule loader are separate responsibilities. The parser explains what it could extract from the file. The rule loader supplies the documented expectations. The evaluator compares the two; it should not invent missing configuration values or environmental facts.
 
-## Configuration repositories and CI workflows
+## 5.1 Stage 1 — CLI and input validation
 
-A repository may contain configuration files that are reviewed through pull requests. A GitHub Actions workflow can run ConfigGuard checks so that selected security findings are visible during the review process.
+The CLI receives the user's command and options. It validates the selected audit mode and file path. It should provide clear errors for a missing path, unsupported input, unreadable file, or invalid arguments. It must not run `sudo` or attempt privilege escalation.
 
-# How ConfigGuard Will Work
+## 5.2 Stage 2 — Read the supplied file
 
-The planned workflow has five main stages.
+The file reader opens the file in read-only mode and makes its contents available to the parser. It should retain enough source information to connect a finding back to a line in the original file. The input is not edited.
 
-## Stage 1: Input and command-line interface
+## 5.3 Stage 3 — Parse OpenSSH directives
 
-The user supplies a path to a configuration file and selects the relevant input type or audit mode. The CLI validates the input and provides clear messages when a file is missing, unreadable, or unsupported.
+The OpenSSH parser identifies supported directives, values, comments, line numbers, and order. It should also identify conditions it cannot fully interpret, such as unsupported syntax, `Include` files, `Match` blocks, or ambiguous duplicates.
 
-## Stage 2: Platform-specific parsing
+The first parser does not need to understand every OpenSSH feature. It must be honest about what it does not understand. For example, if the effective value depends on an included file or a conditional block that is not evaluated, the tool must not report a confident `PASS` based only on an incomplete view.
 
-The appropriate parser reads the file according to its configuration format. The OpenSSH parser understands supported SSH directives. The Cisco IOS parser understands supported command lines and their configuration contexts, such as global configuration and VTY sections.
+## 5.4 Stage 4 — Build a structured configuration model
 
-The parser should retain enough context and source-location information to help explain where a finding came from. A parser must not silently interpret unknown or ambiguous syntax as if it were fully understood.
+The parser's output is stored in a structured representation. For V1, this model should retain at least:
 
-## Stage 3: Structured configuration representation
+- Platform and input identity.
+- Directive name and observed value.
+- Source line number.
+- Original directive order and duplicate occurrences.
+- Whether the directive was found in a supported global context or an unsupported/conditional context.
+- Parser warnings or incomplete-analysis notes.
 
-The parsed information is converted into a common internal representation, often described in this project as the **configuration tree**. This provides a consistent way for the rule engine to inspect settings without needing to know the original file's text layout.
+The model describes what was observed. It does not claim to know whether a Linux account exists, whether a key is installed, or whether a remote login succeeds.
 
-The representation should preserve relevant details such as directive or command, value, configuration context, and source location. The exact data model will be refined as the two parsers are implemented.
+## 5.5 Stage 5 — Load the built-in Linux SSH baseline
 
-## Stage 4: Security rule evaluation
+The rule loader reads `src/configguard/rules/linux_ssh/baseline.yaml` and validates its structure before evaluation. V1 uses one built-in, documented baseline. Users are not selecting arbitrary security policies or supplying custom rule packs in the initial scope.
 
-The rule engine loads the rule pack for the selected platform and evaluates the structured configuration against those rules.
+The human-readable policy document explains the reason for each expectation. The YAML contains the structured information needed by the application, such as rule identifiers, expected values, matching conditions, assumptions, severity, remediation prerequisites, steps, validation, rollback, and references.
 
-Most rules will be declarative YAML so that contributors can add well-defined checks without changing the core engine. Optional Python checks can be used when a rule needs more complex logic that is not suitable for a simple declarative condition.
+## 5.6 Stage 6 — Evaluate each rule
 
-Rules should document their scope, assumptions, severity, rationale, and remediation. Platform-specific rules must only be evaluated against the matching parser output.
+The evaluator compares the parsed configuration model with the loaded baseline rules. For a direct setting check, it asks whether the observed value satisfies the rule's expected value or detection condition.
 
-## Stage 5: Findings and reports
+The baseline determines what is expected. For example, if the baseline says `PermitRootLogin` should be `no`, an explicitly observed value of `yes` conflicts with that rule. A user does not need to separately tell ConfigGuard to turn the setting on or off for this built-in baseline.
 
-The engine produces structured findings. The reporting layer presents them in the requested format:
+However, some security decisions depend on environmental context or other conditions. The initial V1 evaluator must not pretend it can verify facts that are not present in the supplied configuration file. It should use rule assumptions, limitations, and manual-review notes rather than infer that an account or access method is ready.
 
-- **Terminal:** readable results for interactive use.
-- **JSON:** structured output for automation or further processing.
-- **Markdown:** readable reports that can be attached to documentation or code reviews.
+The initial four SSH checks are direct configuration checks. Their remediation procedures can have dependencies or prerequisites, but ConfigGuard will not implement a general automatic dependency-resolution system unless a specific, testable requirement is identified later.
 
-A sensitive-value redaction helper will reduce the chance of exposing secrets in generated reports. Redaction must be handled carefully so that it does not hide the information needed to explain a finding.
+## 5.7 Stage 7 — Produce an evaluation result
 
-# Technical Architecture
+Each rule receives one of the defined outcomes:
 
-ConfigGuard will be divided into the following logical components.
+- **PASS:** The supported, observed configuration value satisfies that individual rule.
+- **FINDING:** The supported, observed configuration value conflicts with the rule's expectation.
+- **REVIEW:** Human review is needed because the rule's applicability or surrounding context cannot be decided confidently from the file alone.
+- **NOT EVALUATED:** The rule cannot be evaluated using the syntax or information supported by the current implementation.
 
-## CLI interface
+A `PASS` applies only to that particular rule. It does not mean that the entire Linux server is secure. A missing directive must not automatically become `PASS`; the initial implementation should use `NOT EVALUATED` when it cannot reliably establish the effective value.
 
-Responsible for accepting user options, selecting the input type, choosing an output format, and communicating errors or results clearly.
+## 5.8 Stage 8 — Attach remediation guidance
 
-## Parser layer
+When a rule produces a finding, ConfigGuard displays the remediation guidance associated with that rule. It should distinguish between:
 
-Contains separate parsers for each supported configuration format. The initial parsers are OpenSSH and Cisco IOS-style running configuration. Each parser converts text into structured information and reports syntax or unsupported-content issues where appropriate.
+1. **Prerequisites:** Facts the administrator must verify before changing anything.
+2. **Recommended steps:** Manual actions the administrator may take after reviewing the environment.
+3. **Validation:** Checks to confirm configuration syntax and, where necessary, actual service access or behaviour.
+4. **Rollback:** How to restore the previous configuration or recover access if the change causes a problem.
 
-## Configuration tree / normalized model
+ConfigGuard only presents this guidance. It does not execute it.
 
-Provides the shared representation used by the rest of the application. Its purpose is to separate platform-specific parsing from rule evaluation and reporting.
+## 5.9 Stage 9 — Generate the report
 
-## Rule engine
+The first end-to-end milestone is a clear terminal report. JSON and Markdown reports are planned outputs that can be added after the basic pipeline is working. Reports must show the outcome, rule identifier, affected directive, observed value when available, explanation, and any limitations or manual checks relevant to the result.
 
-Loads the relevant security rules, evaluates their conditions against the parsed configuration, and records which checks passed, failed, or could not be evaluated reliably.
+# 6. How Rules, Dependencies, and Remediation Work
 
-## Rule packs
+This is an important design principle: **the policy decides what the baseline expects; the evaluator checks what the supplied configuration shows; remediation guidance explains what a human should verify and do.** These are related, but they are not the same operation.
 
-Rule packs hold platform-specific security checks. The initial packs will be:
+## 6.1 The policy decides the expected setting
 
-- Linux OpenSSH security rules.
-- Cisco IOS security rules.
+For each rule, the baseline defines the intended state. A rule may expect a setting to be enabled or disabled, or it may check a more complex configuration condition. For V1, the initial rules use the expected values documented in `LINUX_SERVER_BASELINE.md` and `baseline.yaml`.
 
-Each rule should have a stable identifier, title, platform, severity, description, rationale, detection criteria, recommended fix, and references or assumptions where applicable.
+The same rule set is used for the initial V1 audit. ConfigGuard is not a general policy editor in this version. Different environments may have valid reasons to use different settings; the baseline's assumptions and exceptions must make those cases visible rather than presenting the baseline as universal.
 
-## Finding model
+## 6.2 The evaluator checks configuration evidence
 
-Provides a consistent structure for results, regardless of which parser or rule pack produced them. A finding should identify the rule, affected setting or context, severity, explanation, recommendation, and source location when available.
+The evaluator only compares information the parser has reliably extracted with the rule's detection logic. It must not make assumptions about facts outside the supplied file.
 
-## Reporting layer
+For example:
 
-Converts structured findings into terminal, JSON, or Markdown output. Report formats should present the same underlying findings consistently.
+- Observed `PermitRootLogin yes` conflicts with the V1 expectation of `no` and can produce a `FINDING` for SSH-001.
+- Observed `PermitRootLogin no` satisfies that directive check and can produce a `PASS` for SSH-001.
+- If the directive is absent and the initial implementation cannot reliably establish the effective value, the result is `NOT EVALUATED`, not an automatic `PASS`.
 
-## Sensitive-value redaction
+The result is about the directive and rule being checked, not a complete security assessment of the host.
 
-Identifies selected sensitive values that should not appear in reports and replaces or masks them before output. This is intended as a protective helper, not a guarantee that all secrets can be detected.
+## 6.3 Some remediation steps have prerequisites outside the file
 
-## GitHub Actions integration
+Consider `PermitRootLogin no`. Before an administrator applies this change, they should confirm that a named, non-root administrator account exists, has the necessary privileges, and can establish a working SSH session using the intended authentication method. A recovery path should also be available.
 
-A GitHub Action will provide a way to run ConfigGuard against supported configuration files in a repository workflow. The integration should report findings and an appropriate workflow result; it must not change configuration files.
+Those facts are not established by simply reading `sshd_config`. ConfigGuard cannot create the user, grant privileges, verify the account's authorised keys, or prove that the user can log in. It should therefore list these as **manual prerequisites** in the remediation guidance.
 
-# Technology Stack and Why It Is Needed
+The same principle applies to `PasswordAuthentication no`: the baseline expects public-key-oriented administration, but `PubkeyAuthentication yes` only shows that the daemon permits public-key authentication. It does not prove that authorised keys are installed or that a key-based login works. The administrator must test that access path before disabling password authentication.
 
-The initial stack is intentionally small. Additional dependencies should only be introduced when a clear project requirement justifies them.
+## 6.4 Configuration checks, manual prerequisites, and live validation are different
 
-- **Python 3.10+ — Core application:** Used for the CLI, parsers, internal configuration representation, rule evaluation, finding generation, and reporting.
-- **PyYAML — Rule loading:** Reads the community-maintained YAML security rule packs.
-- **Python standard library — Basic CLI, file handling, JSON, and text processing:** Provides command-line argument handling, file operations, JSON output, and regular expressions without adding unnecessary dependencies.
-- **pytest — Automated testing:** Tests parser behaviour, rule evaluation, findings, and report output using sample configuration fixtures.
-- **Ruff — Code quality:** Checks Python code for common style and quality issues and can format code consistently.
-- **Git and GitHub — Version control and collaboration:** Tracks changes, hosts the project, and supports issues, pull requests, and contributor collaboration.
-- **GitHub Actions — Continuous integration:** Runs automated tests and code-quality checks when changes are proposed or merged. It will also support the planned ConfigGuard workflow integration.
+| Category | What it means | Can V1 verify it from `sshd_config` alone? |
+|---|---|---|
+| Configuration check | A supported directive has a value that can be compared with a rule. | Yes, when the syntax and context are supported. |
+| Manual prerequisite | An administrator account, privilege, key, recovery path, or other condition must be confirmed before applying a change. | No, unless the fact is explicitly represented in the supplied configuration and supported by a specific check. |
+| Live validation | A syntax check, fresh SSH connection, or actual administrative operation is tested after a change. | No. ConfigGuard does not connect to the live host. It can explain how the administrator can validate manually. |
 
-The initial implementation does not require a web framework, database, cloud service, or graphical interface. The first version is a local command-line application.
+This distinction prevents ConfigGuard from claiming that it has verified something it has not inspected.
 
-# Security Rule Design Principles
+## 6.5 How interdependent rules are handled in V1
 
-The quality of ConfigGuard depends on the quality of its rules. A rule should not be added merely because a setting looks unusual.
+Some settings are related. For example, disabling password authentication is a safer operational recommendation only after the administrator has confirmed that the intended alternative authentication method works.
 
-Each rule should:
+For the initial V1 scope:
+
+- Each of the four initial rules evaluates its documented configuration condition.
+- Rule assumptions and remediation prerequisites explain important relationships between settings.
+- The evaluator does not infer that a public key is installed or working merely because `PubkeyAuthentication yes` appears in the file.
+- If the configuration contains unsupported or ambiguous information, the result is `REVIEW` or `NOT EVALUATED` as appropriate.
+- A more advanced rule-dependency mechanism should only be added later if there is a clear requirement and reliable tests for it.
+
+# 7. Policy Document and YAML Rule File
+
+The human-readable policy and machine-readable YAML file are two representations of the same baseline, for different purposes.
+
+## 7.1 `docs/LINUX_SERVER_BASELINE.md`
+
+This document is for maintainers, contributors, and users. It explains:
+
+- The baseline's purpose and intended environment.
+- Assumptions and limitations.
+- Each rule's expected setting and rationale.
+- Why an expectation was selected.
+- Cases that require review or cannot be evaluated.
+- Remediation prerequisites and manual steps.
+- Validation and rollback guidance.
+- References to relevant OpenSSH and distribution documentation.
+
+## 7.2 `src/configguard/rules/linux_ssh/baseline.yaml`
+
+This file contains structured rule data for the application to load. It should include:
+
+- Schema version and baseline metadata.
+- Platform and target environment.
+- Assumptions and evaluation scope.
+- Supported result outcomes.
+- Rule identifiers and titles.
+- Directive names and expected values or detection conditions.
+- Severity and rationale.
+- Rule assumptions and manual prerequisites.
+- Remediation steps, validation, and rollback.
+- Technical references.
+
+The YAML file is not a second independent policy. It must remain consistent with `LINUX_SERVER_BASELINE.md`. A rule should not be added to the application without a documented reason and tests.
+
+# 8. Technical Architecture — V1 Components
+
+The V1 implementation should keep the following responsibilities separate. The exact Python filenames can evolve, but each component should have one clear job.
+
+## 8.1 CLI interface
+
+Accepts the user's command, selects the audit mode and input path, and communicates errors and results.
+
+## 8.2 Input validation and file reader
+
+Checks the supplied path and current-user read permission. Reads the input without modifying it and reports errors without attempting automatic privilege escalation.
+
+## 8.3 OpenSSH parser
+
+Understands the supported SSH directives and retains values, order, line numbers, duplicates, and parser limitations. It must not silently treat unsupported syntax as understood.
+
+## 8.4 Configuration model
+
+Stores the parsed information in a structured form so that evaluation and reporting do not need to re-read raw text. It should retain directive, value, source location, order, and relevant context.
+
+## 8.5 Rule loader
+
+Loads and validates the Linux SSH YAML rule pack. It should provide understandable errors if the file is missing, malformed, or does not follow the supported schema.
+
+## 8.6 Rule evaluator
+
+Compares the parsed configuration representation with the loaded rule conditions and assigns the appropriate outcome. It must not invent missing values or environmental facts.
+
+## 8.7 Remediation guidance
+
+Presents the manual prerequisites, recommended actions, validation, and rollback information associated with a rule. It does not execute commands or make changes.
+
+## 8.8 Finding and report model
+
+Stores the result of each check in a consistent structure and presents it in the terminal first. JSON and Markdown report formats can be added and tested after the first vertical slice works.
+
+# 9. Technology Stack
+
+The initial stack is intentionally small. Dependencies should be added only when a clear requirement justifies them.
+
+- **Python 3.10+:** CLI, file handling, parser, data model, rule loading, evaluation, and reporting.
+- **PyYAML:** Reads the machine-readable Linux SSH baseline.
+- **Python standard library:** File handling, command-line support, JSON, and text processing.
+- **pytest:** Automated tests for parsing, rule evaluation, remediation data, and reporting.
+- **Ruff:** Python linting and code-quality checks.
+- **Git and GitHub:** Version control and collaboration.
+- **GitHub Actions:** Planned automation for tests and code-quality checks. A ConfigGuard audit action can be considered after the local audit pipeline works reliably.
+
+The initial V1 implementation does not require a web framework, database, cloud service, or graphical interface. It is a local command-line tool.
+
+# 10. Security Rule Design Principles
+
+A rule should not be added merely because a setting looks unusual. Every rule must:
 
 1. Apply to a clearly identified platform and configuration context.
-2. Describe the condition it detects.
-3. Explain why the condition may create risk.
-4. State relevant assumptions and exceptions.
-5. Recommend a practical remediation.
-6. Include test fixtures that demonstrate both triggering and non-triggering cases.
-7. Avoid claiming that a single configuration setting proves a system is vulnerable in every environment.
+2. Explain which observed configuration condition it checks.
+3. State the expected value or detection condition.
+4. Explain why the condition may create risk or conflict with the baseline.
+5. State assumptions, exceptions, and relevant dependencies.
+6. Identify prerequisites that a human must verify before applying a change.
+7. Provide practical remediation, validation, and rollback guidance where appropriate.
+8. Include tests for triggering and non-triggering cases.
+9. Avoid claiming that one setting proves a system is vulnerable or secure in every environment.
 
-Where context is missing or a configuration cannot be interpreted confidently, ConfigGuard should communicate that limitation rather than produce an overconfident result.
+If a rule depends on information the tool cannot observe, that limitation must be explicit. The application must not turn an unknown condition into a confident `PASS`.
 
-The project has an initial target of **40+ well-documented rules across the two rule packs**. This is a development target, not a reason to include weak or untested checks. Rule correctness and clarity take priority over the raw rule count.
+# 11. Reports and User Experience
 
-# Reports and User Experience
+Reports should be understandable to learners and administrators. A result should answer:
 
-Reports should be understandable to both learners and people who administer systems.
+- What rule was checked?
+- What setting and value were observed?
+- What outcome did the rule receive?
+- Why does the baseline expect a different state, if there is a finding?
+- What assumptions or limitations apply?
+- What should the administrator verify before changing anything?
+- What manual remediation, validation, and rollback are recommended?
 
-A typical finding should answer:
+The terminal report is the first target. JSON is intended for structured automation, and Markdown is intended for sharing and documentation. Each format should represent the same underlying evaluation results.
 
-- What was detected?
-- Where was it detected?
-- How severe is the concern according to this rule pack?
-- Why does it matter?
-- What change is recommended?
-- Are there assumptions or environment-specific considerations?
+A report should say, for example, **"This setting conflicts with the ConfigGuard Linux Server Baseline"**, rather than claim that the server is compromised. It should say **"No findings were detected by the rules evaluated"**, rather than claim that the server is secure.
 
-The terminal report is intended for direct use. JSON is intended for structured automation. Markdown is intended for sharing, documentation, and repository reviews.
+# 12. Testing and Quality Strategy
 
-ConfigGuard should distinguish between a definite rule match, a check that did not find the configured risk, and a check that could not be evaluated because the input was incomplete or unsupported. The final status vocabulary and exit-code behaviour will be defined during implementation.
+Testing will use safe, non-production sample configuration files. Real credentials, private keys, and production configuration secrets must not be committed.
 
-# Testing and Quality Strategy
+The V1 test suite should cover:
 
-Testing will be based on safe, non-production sample configuration files. No real credentials, private keys, community strings, or production secrets should be committed to the repository.
+- Valid, invalid, missing, and unreadable input files.
+- Comments, blank lines, supported directives, and values.
+- Directive order and duplicate directives.
+- Missing directives and unsupported or conditional content.
+- Rules that should trigger and rules that should not trigger.
+- Correct use of `PASS`, `FINDING`, `REVIEW`, and `NOT EVALUATED`.
+- YAML parsing and rule-schema validation.
+- Presence and consistency of remediation prerequisites, steps, validation, and rollback.
+- Report consistency and clear error handling.
 
-The test suite should cover:
+Every added rule needs a rationale and test fixtures. Automated tests and code-quality checks can be run through GitHub Actions once that workflow is configured.
 
-- Valid and invalid input files.
-- Expected parsing of supported syntax.
-- Context-sensitive configuration sections, especially Cisco IOS sections.
-- Rules that should trigger.
-- Rules that should not trigger.
-- Missing, duplicate, or ambiguous settings where relevant.
-- Report consistency across terminal, JSON, and Markdown formats.
-- Sensitive-value redaction behaviour.
-- Error handling for unsupported or incomplete input.
+# 13. Open-Source Contribution Areas
 
-Every added rule should have tests and a short explanation. GitHub Actions will run the automated checks on proposed changes.
+Contribution tasks should be labelled for the current platform and scoped to the actual implementation stage.
 
-# Open-Source Contribution Areas
+## 13.1 Beginner contributions
 
-ConfigGuard is intended to support contributions at different experience levels.
-
-## Beginner contributions
-
-- Add or improve documentation.
+- Improve documentation and explanations.
 - Create safe sample configuration fixtures.
 - Add tests for existing parser or rule behaviour.
-- Add a rule using an established template, with a maintainer reviewing its security rationale and test cases.
+- Improve report wording and error messages.
+- Add a rule using an established template, with maintainer review of its rationale and tests.
 
-## Intermediate contributions
+## 13.2 Intermediate contributions
 
-- Improve parser coverage for supported syntax.
-- Add additional SSH or IOS security rules.
-- Improve report layout and error messages.
-- Improve the redaction helper.
-- Add rule validation and clearer diagnostics.
+- Improve supported OpenSSH parser coverage.
+- Add or refine Linux SSH rules.
+- Improve the rule loader and schema validation.
+- Improve report output and remediation presentation.
 
-## Advanced contributions
+## 13.3 Advanced contributions
 
-- Implement more complex context-aware checks.
-- Improve the internal configuration model where justified by real parser requirements.
-- Add SARIF output if there is a clear integration need.
-- Design and implement a parser for another configuration format after the initial formats are stable.
+- Implement complex, context-aware SSH checks where they are justified.
+- Improve the internal model where real parser requirements demand it.
+- Add structured output integrations if there is a clear use case.
 
-Contribution difficulty should be assigned based on the actual issue, not only on the technology involved. Beginner contributors should have clear acceptance criteria and sample inputs.
+Cisco IOS contributions should be opened and scoped when V2 work begins, not mixed into the current V1 implementation tasks.
 
-# Development Roadmap
+# 14. Development Roadmap
 
-## Phase 1: Project foundation
+## 14.1 Project foundation
 
-Define the repository structure, document the problem and scope, decide the initial rule format, design parser interfaces, and establish basic testing and code-quality workflows.
+- Maintain the project overview and this technical blueprint.
+- Establish the Python package and test configuration.
+- Review the Linux SSH policy and initial YAML rules.
+- Define the parser, configuration model, finding, and rule-loader interfaces.
+- Prepare safe test fixtures.
 
-## Phase 2: First end-to-end vertical slice
+## 14.2 V1 — Linux OpenSSH implementation
 
-Build a small working path for one OpenSSH configuration file: read the input, parse selected directives, evaluate a small number of rules, and display findings in the terminal. This validates the basic architecture before expanding it.
+1. Review the Linux Server Baseline policy and its initial proposed rules.
+2. Implement input validation and read-only file reading.
+3. Implement the OpenSSH parser for the supported directives and document its limitations.
+4. Implement YAML loading and schema validation for the Linux SSH baseline.
+5. Implement the evaluator and four result outcomes.
+6. Build the first end-to-end path: read a sample `sshd_config`, parse it, evaluate rules, and display a terminal report.
+7. Add positive, negative, missing, duplicate, and unsupported-context tests.
+8. Add and test rule-specific remediation prerequisites, steps, validation, and rollback guidance.
+9. Add JSON and Markdown reporting after the terminal workflow is reliable.
+10. Review V1 documentation, rule coverage, and tests before calling the implementation stable.
 
-## Phase 3: Complete the initial Linux SSH pack and reporting
+## 14.3 V2 — Cisco IOS (Future Planning Only)
 
-Improve the OpenSSH parser and add tested SSH rules. Establish the shared finding model and implement terminal, JSON, and Markdown reporters.
+After V1 is implemented and tested, begin research for Cisco IOS configuration syntax and its security requirements. The V2 policy, YAML rule pack, parser, pipeline, and tests will be designed as a separate planning and implementation task. They are intentionally not specified in this V1-focused blueprint.
 
-## Phase 4: Add Cisco IOS support
+## 14.4 Supporting capabilities
 
-Implement the IOS-style parser, ensuring that configuration contexts such as VTY sections are represented correctly. Add and test the first Cisco IOS security rules.
+Sensitive-value redaction, GitHub Actions audit integration, and other optional features should be added only when the core V1 workflow is reliable and each feature has a clear, testable requirement. They should not delay the first working Linux SSH audit path.
 
-## Phase 5: Supporting capabilities
+# 15. Project Deliverables
 
-Add sensitive-value redaction and GitHub Actions integration. Improve errors, documentation, and contributor workflows.
+## 15.1 Current V1 deliverables — Linux OpenSSH
 
-## Phase 6: Stabilisation and release
+1. Python command-line application for the supported audit mode.
+2. Input validation and read-only file reader.
+3. OpenSSH configuration parser for documented supported syntax.
+4. Shared structured configuration and finding models as required by V1.
+5. Linux SSH YAML rule loader and evaluator.
+6. `docs/LINUX_SERVER_BASELINE.md` human-readable policy.
+7. `src/configguard/rules/linux_ssh/baseline.yaml` machine-readable rule pack.
+8. Rule-specific remediation guidance with manual prerequisites, validation, and rollback.
+9. Terminal reporting, followed by JSON and Markdown reporting.
+10. Automated tests, safe sample fixtures, and user documentation.
 
-Review rule quality, expand the rule collection toward the 40+ target, improve test coverage, fix reported issues, and prepare a documented release.
+## 15.2 Future V2 direction — Cisco IOS
 
-The phases are ordered to reduce risk: prove the complete workflow with a small Linux example first, then add the second parser and its rule pack.
+Cisco IOS-specific parser, policy, rule pack, pipeline, tests, and remediation guidance will be defined after the V1 implementation is complete enough to provide a stable foundation. They are not current V1 deliverables.
 
-# Project Deliverables
+# 16. Responsibilities of the Project Admin
 
-The planned project deliverables are:
-
-1. A Python command-line application.
-2. An OpenSSH configuration parser.
-3. A Cisco IOS-style running-configuration parser.
-4. A shared structured configuration representation.
-5. A reusable rule engine supporting YAML rules and optional Python checks.
-6. Linux OpenSSH and Cisco IOS rule packs, targeting 40+ validated rules in total.
-7. Terminal, JSON, and Markdown reporting.
-8. A sensitive-value redaction helper.
-9. GitHub Actions integration for repository-based checks.
-10. Automated tests, safe sample fixtures, user documentation, and contributor guidance.
-
-# Responsibilities of the Project Admin
-
-The Project Admin is responsible for guiding the project from a clear initial scope to a usable and maintainable open-source tool. The role is not to know every future feature before development begins. It is to understand the problem, establish a sound foundation, research unfamiliar areas, make careful technical decisions, and help contributors deliver tested improvements.
+The Project Admin is responsible for guiding the project from a clear initial scope to a usable and maintainable open-source tool. The role is not to know every future feature in advance. It is to understand the problem, establish a sound foundation, research unfamiliar areas, make careful technical decisions, and help contributors deliver tested improvements.
 
 Key responsibilities include:
 
-- Maintaining the project goals and keeping the scope focused.
-- Learning and documenting the supported configuration formats and security rules.
+- Keeping V1 focused and maintaining a clear future roadmap for V2.
+- Learning and documenting supported OpenSSH syntax and security rules.
 - Building or guiding the first end-to-end prototype.
 - Maintaining the repository structure and development workflow.
-- Breaking work into well-defined issues with acceptance criteria.
-- Helping contributors understand the architecture and rule requirements.
+- Breaking work into issues with clear acceptance criteria.
 - Reviewing pull requests for correctness, tests, documentation, and maintainability.
 - Ensuring that security explanations and remediation advice are responsibly worded.
+- Keeping the policy, YAML rules, implementation, and documentation consistent.
 - Tracking milestones and communicating project progress.
-- Keeping documentation and contribution instructions up to date.
 
-The project is also a learning opportunity. The implementation plan should allow the Project Admin to strengthen Python development, Linux SSH administration, network-device configuration analysis, testing, and open-source maintenance while delivering the project.
+# 17. Risks and How the Project Will Manage Them
 
-# Risks and How the Project Will Manage Them
+- **OpenSSH syntax is more complex than expected:** Start with clearly defined supported syntax, use fixtures, and document limitations.
+- **Context-dependent settings create false positives:** Preserve source context, document assumptions, and use `REVIEW` or `NOT EVALUATED` when needed.
+- **Security recommendations are too general:** Research each rule, state its assumptions, and avoid universal vulnerability claims.
+- **A remediation causes SSH lockout:** Provide prerequisites, require a tested alternate access path, include validation and rollback, and never apply changes automatically.
+- **A check requires information outside the file:** State that it is a manual prerequisite or limitation; do not pretend the tool verified it.
+- **Missing or duplicate directives are misinterpreted:** Preserve order and ambiguity, and test these cases explicitly.
+- **A supplied file is unreadable:** Report the permission error without automatic privilege escalation.
+- **The project scope grows too quickly:** Complete V1 Linux SSH before designing V2 Cisco IOS or optional features.
+- **Sensitive values appear in reports or fixtures:** Use synthetic test data and document redaction limitations.
 
-- **Configuration syntax is more complex than expected:** Start with clearly defined syntax coverage, use fixtures, document unsupported syntax, and expand incrementally.
-- **Context-dependent settings create false positives:** Include context in the parsed model, document assumptions, and test both positive and negative cases.
-- **Security recommendations are too general:** Research each rule, state its assumptions, and avoid presenting environment-dependent advice as universal.
-- **The project scope grows too quickly:** Keep the first release limited to OpenSSH and Cisco IOS-style configuration files; defer additional formats.
-- **Contributors add rules without adequate evidence or tests:** Require a rationale, remediation, references where available, and test fixtures for every new rule.
-- **Sensitive values appear in reports or test files:** Use synthetic fixtures, review redaction behaviour, and never commit real secrets.
+# 18. V1 Success Criteria
 
-# Success Criteria
+The Linux OpenSSH version will be considered ready for a stable initial release when:
 
-The initial release will be considered successful when:
+- Users can supply supported OpenSSH configuration files for offline analysis.
+- The application reads files using the current user's permissions and handles unreadable inputs clearly.
+- The parser extracts documented supported directives and retains the source context needed by the rules.
+- Unsupported or ambiguous content is reported rather than treated as fully evaluated.
+- The Linux rule loader loads and validates the built-in YAML baseline.
+- The evaluator produces the documented outcomes for supported rules.
+- Findings explain the observed setting, baseline expectation, rationale, and relevant limitations.
+- Remediation guidance clearly separates manual prerequisites, recommended steps, validation, and rollback.
+- Terminal, JSON, and Markdown reports represent the same underlying results once each format is implemented.
+- Automated tests cover input handling, parsing, rules, and reporting.
+- Documentation explains what the tool can and cannot verify from a supplied configuration file.
 
-- Users can provide supported OpenSSH and Cisco IOS-style configuration files for offline analysis.
-- The parsers reliably extract the supported configuration elements and relevant context.
-- The rule engine evaluates documented rules against the parsed representation.
-- Findings explain the issue, rationale, severity, and recommended remediation.
-- The same findings can be exported in terminal, JSON, and Markdown formats.
-- Automated tests cover parsers, rules, and reporters.
-- Sensitive-value redaction and GitHub Actions integration are documented and tested.
-- Contributors can understand the architecture and add rules or tests using the project guidance.
-
-# Longer-Term Direction
-
-After the initial two configuration formats are stable, ConfigGuard may support additional network-device configuration formats or other carefully selected security configuration files. Such additions should reuse the parser interface, shared representation, rule engine, finding model, and reporters.
-
-The long-term direction is to grow ConfigGuard into a practical, explainable, community-maintained configuration security linter. Expansion will be guided by demonstrated user needs and maintainable rule quality, not by adding platforms for the sake of a longer feature list.
-
-# Key Terms
+# 19. Key Terms
 
 - **Configuration file:** A text file containing settings that control a service or device.
-- **Misconfiguration:** A setting or combination of settings that may create avoidable security risk or conflict with an intended security policy.
+- **Security baseline / policy:** The documented set of expectations used to assess supported configuration settings.
+- **Rule:** A machine-readable check that defines what configuration condition is evaluated and what expectation applies.
 - **Parser:** A component that reads a particular configuration format and extracts its meaning.
-- **Configuration tree:** The structured internal representation of parsed configuration settings and their context.
-- **Rule pack:** A collection of security checks for a particular platform or configuration format.
-- **Rule engine:** The component that evaluates parsed configuration against the selected rules.
-- **Finding:** A reportable result produced when a rule detects a condition or cannot evaluate it reliably.
-- **Offline analysis:** Analysis performed locally on supplied files without connecting to the system or device being described.
+- **Configuration model:** The structured representation of parsed settings and their source context.
+- **Rule loader:** The component that reads and validates the YAML rule pack.
+- **Rule evaluator:** The component that compares parsed configuration evidence with the loaded rules.
+- **Finding:** A result indicating that an observed configuration conflicts with a rule.
+- **Manual prerequisite:** A condition an administrator must verify before applying remediation, but which ConfigGuard may not be able to inspect.
+- **Remediation:** Recommended manual steps for addressing a finding; ConfigGuard does not execute them.
+- **Validation:** Checks an administrator performs to confirm a change has the intended effect.
+- **Rollback:** Steps to restore the previous configuration or recover service access.
+- **Offline analysis:** Analysis of supplied files without connecting to the host or device represented by those files.
 - **Linter:** A tool that checks files against defined rules and reports issues or recommendations.
 
 ---
 
-**Project principle:** ConfigGuard reads supported configuration files, identifies potentially insecure settings, explains why they may matter, and recommends how to address them. Every parser, rule, and report should support that purpose.
+**Project principle:** ConfigGuard compares supported configuration evidence with a documented baseline, explains the result and its limitations, and gives administrators practical guidance. It must never claim to have verified or changed something it has not actually inspected or performed.
