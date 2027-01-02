@@ -1,0 +1,194 @@
+# ConfigGuard V1 - Linux OpenSSH baseline
+# Source: docs/LINUX_SERVER_BASELINE.md (SSH-001 to SSH-004)
+
+schema_version: 1
+baseline_id: CG-LINUX-BASELINE-001
+version: "0.1-draft"
+status: proposed
+platform: linux_ssh
+target_input: sshd_config
+
+rules:
+  - id: SSH-001
+    title: Direct root SSH login
+    directive: PermitRootLogin
+    expected: "no"
+    severity: High
+    detection_condition:
+      match: directive_value
+      case_sensitive: false
+      pass_when:
+        - "no"
+      finding_when:
+        - "yes"
+        - "prohibit-password"
+        - "forced-commands-only"
+      unknown_value_outcome: REVIEW
+      missing_directive_outcome: NOT EVALUATED
+    rationale: >
+      Direct root login removes per-user accountability. This baseline requires
+      named, non-root accounts even when key-only root login is allowed.
+    assumptions:
+      - Target is a general-purpose Linux server that requires remote SSH access.
+      - Administrators use named, non-root accounts with least privilege.
+      - File-only analysis cannot verify live daemon state, admin accounts, privileges, or recovery console availability.
+    remediation:
+      prerequisites:
+        - Confirm a named, non-root admin account exists with required privileges and a working login method.
+        - Keep an alternate access path open (existing SSH session or recovery console).
+      steps:
+        - Identify or create a named, non-root admin account; ConfigGuard does not create accounts.
+        - Confirm the account can log in over SSH and run required admin tasks.
+        - Open a second SSH session with that account and keep the current session open.
+        - Back up sshd_config and any drop-in files you edit.
+        - Set PermitRootLogin no where it takes effect, with no earlier conflicting line.
+        - Check syntax using your distro's procedure (for example, sudo sshd -t).
+        - Reload or restart sshd using your distro's procedure.
+        - Open a new SSH session with the named admin account and confirm access works before closing the old one.
+    validation: >
+      PermitRootLogin is set to no, syntax checks pass, and the named admin
+      account can open a new session and run required tasks. Syntax checks alone
+      do not prove login works.
+    rollback: >
+      Restore the backup from the open session or recovery console, check
+      syntax, and verify login works.
+    references:
+      - https://man.openbsd.org/sshd_config
+      - https://ubuntu.com/server/docs/service-openssh/
+
+  - id: SSH-002
+    title: Empty-password authentication
+    directive: PermitEmptyPasswords
+    expected: "no"
+    severity: Medium
+    detection_condition:
+      match: directive_value
+      case_sensitive: false
+      pass_when:
+        - "no"
+      finding_when:
+        - "yes"
+      unknown_value_outcome: REVIEW
+      missing_directive_outcome: NOT EVALUATED
+    rationale: >
+      When password auth is enabled, this setting lets accounts with blank
+      passwords log in over SSH. This baseline blocks empty-password SSH login.
+    assumptions:
+      - Target is a general-purpose Linux server that requires remote SSH access.
+      - File-only analysis cannot inspect /etc/shadow, local password state, or live daemon state.
+    remediation:
+      prerequisites:
+        - Confirm no account or service relies on an empty password.
+        - Confirm affected users have an approved login method.
+        - Keep an alternate access path open (existing SSH session or recovery console).
+      steps:
+        - Audit local account passwords separately; this directive does not set passwords.
+        - Back up sshd_config and any drop-in files you edit.
+        - Set PermitEmptyPasswords no where it takes effect, with no earlier conflicting line.
+        - Check syntax using your distro's procedure (for example, sudo sshd -t).
+        - Reload or restart sshd if required by your distro.
+        - Open a new SSH session and confirm required access works before closing the old one.
+    validation: >
+      PermitEmptyPasswords is set to no, syntax checks pass, and required admin
+      access works. Syntax checks alone do not prove login works.
+    rollback: >
+      Restore the backup from the open session or recovery console, check
+      syntax, and find why access failed before re-applying.
+    references:
+      - https://man.openbsd.org/sshd_config
+      - https://ubuntu.com/server/docs/service-openssh/
+
+  - id: SSH-003
+    title: Password authentication
+    directive: PasswordAuthentication
+    expected: "no"
+    severity: Medium
+    detection_condition:
+      match: directive_value
+      case_sensitive: false
+      pass_when:
+        - "no"
+      finding_when:
+        - "yes"
+      unknown_value_outcome: REVIEW
+      missing_directive_outcome: NOT EVALUATED
+    rationale: >
+      This baseline uses public-key login instead of password auth. That is a
+      policy choice, not a rule for every server. Separate interactive paths
+      such as KbdInteractiveAuthentication are not disabled by this setting.
+    assumptions:
+      - Target is a general-purpose Linux server that requires remote SSH access.
+      - Public-key authentication is the intended login method.
+      - File-only analysis cannot confirm working keys, KbdInteractiveAuthentication, MFA, or live daemon state.
+    remediation:
+      prerequisites:
+        - List every admin account that needs SSH access.
+        - Confirm each has a tested public-key login and PubkeyAuthentication is allowed.
+        - Review KbdInteractiveAuthentication and MFA separately.
+        - Keep an alternate access path open (existing SSH session or recovery console).
+      steps:
+        - Install authorized public keys via normal admin processes; keep private keys private.
+        - Test public-key login for every required admin before disabling passwords.
+        - Back up sshd_config and any drop-in files you edit.
+        - Set PasswordAuthentication no where it takes effect, with no earlier conflicting line.
+        - Check syntax using your distro's procedure (for example, sudo sshd -t).
+        - Reload or restart sshd using your distro's procedure.
+        - Open a new public-key SSH session and confirm access works before closing the old one.
+    validation: >
+      PasswordAuthentication is set to no, syntax checks pass, and required
+      admins can log in with public keys. This does not prove public key is the
+      only enabled auth method.
+    rollback: >
+      Restore the backup from the open session or recovery console, check
+      syntax, and verify login works. Re-enable passwords only after reviewing
+      policy and access needs.
+    references:
+      - https://man.openbsd.org/sshd_config
+      - https://ubuntu.com/server/docs/service-openssh/
+
+  - id: SSH-004
+    title: Public-key authentication
+    directive: PubkeyAuthentication
+    expected: "yes"
+    severity: Medium
+    detection_condition:
+      match: directive_value
+      case_sensitive: false
+      pass_when:
+        - "yes"
+      finding_when:
+        - "no"
+      unknown_value_outcome: REVIEW
+      missing_directive_outcome: NOT EVALUATED
+    rationale: >
+      This baseline requires public-key authentication. Setting
+      PubkeyAuthentication yes allows the method, though it does not prove keys
+      are installed or trusted.
+    assumptions:
+      - Target is a general-purpose Linux server that requires remote SSH access.
+      - Public-key authentication is appropriate for the target server.
+      - File-only analysis cannot verify key placement, ownership, permissions, or live daemon state.
+    remediation:
+      prerequisites:
+        - Confirm public-key login fits the server and its admins.
+        - Identify the admin accounts and public keys to authorize.
+        - Keep an alternate access path open (existing SSH session or recovery console).
+      steps:
+        - Install authorized public keys via normal admin processes; ConfigGuard does not install keys or change permissions.
+        - Confirm key file location, ownership, and permissions match OpenSSH requirements (not writable by group or others).
+        - Back up sshd_config and any drop-in files you edit.
+        - Set PubkeyAuthentication yes where it takes effect, with no earlier conflicting line.
+        - Check syntax using your distro's procedure (for example, sudo sshd -t).
+        - Reload or restart sshd using your distro's procedure.
+        - Open a new SSH session with an authorized public key and confirm access works before closing the old one.
+    validation: >
+      PubkeyAuthentication is set to yes, syntax checks pass, and an admin can
+      log in with an authorized public key. Syntax checks alone do not prove
+      login works.
+    rollback: >
+      Restore the backup from the open session or recovery console, check
+      syntax, and verify login works. If key login fails, check key placement,
+      permissions, account status, and related auth directives.
+    references:
+      - https://man.openbsd.org/sshd_config
+      - https://ubuntu.com/server/docs/service-openssh/
