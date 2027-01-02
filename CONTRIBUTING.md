@@ -73,13 +73,13 @@ source .venv/bin/activate
 **Windows PowerShell:**
 
 ```powershell
-.venv/Scripts/Activate.ps1
+.\.venv\Scripts\Activate.ps1
 ```
 
 **Windows Command Prompt:**
 
 ```bat
-call .venv/Scripts/activate.bat
+call .\.venv\Scripts\activate.bat
 ```
 
 Then install the project and its development dependencies:
