@@ -75,13 +75,13 @@ source .venv/bin/activate
 **Windows PowerShell:**
 
 ```powershell
-.\\.venv\\Scripts\\Activate.ps1
+.\u005c.venv\u005cScripts\u005cActivate.ps1
 ```
 
 **Windows Command Prompt:**
 
 ```bat
-.venv\\Scripts\\activate.bat
+.venv\u005cScripts\u005cactivate.bat
 ```
 
 Check that the tools are available:
