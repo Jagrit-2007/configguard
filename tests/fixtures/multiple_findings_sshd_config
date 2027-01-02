@@ -1,0 +1,13 @@
+# ConfigGuard fixture: multiple findings
+# Each of the four baseline rules should produce a finding.
+
+Port 22
+
+PermitRootLogin yes
+PermitEmptyPasswords yes
+PasswordAuthentication yes
+PubkeyAuthentication no
+
+UsePAM yes
+X11Forwarding yes
+MaxAuthTries 10

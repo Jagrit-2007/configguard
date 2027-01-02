@@ -1,0 +1,12 @@
+# ConfigGuard fixture: missing directives
+# SSH-001 (PermitRootLogin) and SSH-003 (PasswordAuthentication) are absent and
+# should come back as NOT EVALUATED. SSH-002 and SSH-004 are present and pass.
+
+Port 22
+AddressFamily inet
+
+PermitEmptyPasswords no
+PubkeyAuthentication yes
+
+UsePAM yes
+MaxAuthTries 4

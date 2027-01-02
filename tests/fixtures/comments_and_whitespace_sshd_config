@@ -1,0 +1,24 @@
+# ConfigGuard fixture: comments and whitespace
+# Same compliant values as baseline_compliant_sshd_config, written with the
+# comment styles, blank lines and spacing that real sshd_config files contain.
+
+# Service identity
+Port 22
+#ListenAddress 0.0.0.0
+ListenAddress 0.0.0.0
+
+    # Indented comment before an indented directive
+    PermitRootLogin no
+
+PermitEmptyPasswords	no
+PasswordAuthentication    no
+	PubkeyAuthentication	yes
+
+# Trailing whitespace after the value below is intentional
+UsePAM yes   
+
+# Comment mentioning a directive that must not be read as configuration:
+# PermitRootLogin yes
+#PasswordAuthentication yes
+
+MaxAuthTries 4
