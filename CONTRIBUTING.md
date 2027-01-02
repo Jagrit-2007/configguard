@@ -6,7 +6,7 @@ Thank you for your interest in contributing to ConfigGuard. This guide explains 
 
 ConfigGuard is an offline, read-only security configuration linter written in Python. It reads configuration files supplied by the user and compares them with a documented security baseline.
 
-**Current scope (V1): Linux OpenSSH.** V1 focuses on auditing Linux OpenSSH server configuration files, beginning with `sshd_config`, against the four initial rules in `docs/LINUX_SERVER_BASELINE.md`. The package skeleton and the machine-readable baseline exist, and the parser, rule loader, evaluator, and reporter are active V1 development work.
+**Current scope (V1): Linux OpenSSH.** V1 focuses on auditing Linux OpenSSH server configuration files, beginning with `sshd_config`, against the four initial rules in `docs/LINUX_SERVER_BASELINE.md`. The package skeleton and the machine-readable baseline are in place. The parser, rule loader, evaluator, and reporter are planned components that have not yet been implemented.
 
 **Future scope (V2): Cisco IOS.** Cisco IOS support is planned for V2 only. Its parser, policy, and YAML rule schema will be designed after V1 works. Do not present Cisco IOS features as implemented, and do not add V2 code to V1 tasks unless a maintainer asks for it.
 
@@ -60,10 +60,28 @@ Set up a local environment from the repository root:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
-# On Windows: .venv\Scripts\activate
 
 python -m pip install -e ".[dev]"
+```
+
+Activate the virtual environment with the command for your shell:
+
+**Linux / macOS:**
+
+```bash
+source .venv/bin/activate
+```
+
+**Windows PowerShell:**
+
+```powershell
+.\\.venv\\Scripts\\Activate.ps1
+```
+
+**Windows Command Prompt:**
+
+```bat
+.venv\\Scripts\\activate.bat
 ```
 
 Check that the tools are available:
@@ -98,7 +116,7 @@ pytest --version
   pytest
   ```
 
-  pytest is configured to look in `tests/` and to use the `-ra` summary option.
+  pytest is configured to look in `tests/` and to use the `-ra` summary option. The test suite is still being established, so pytest may report that no tests were collected until the initial test modules are merged.
 - Include relevant tests when you add or change functionality. Cover positive cases, negative cases, missing or invalid input, and edge cases such as duplicate directives or unsupported syntax where they apply.
 - Do not add new dependencies unless a clear requirement justifies them and a maintainer agrees.
 - Automated tests and code-quality checks are planned to run through GitHub Actions once a workflow is configured. Run the commands locally before you open a pull request.
