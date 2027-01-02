@@ -1,0 +1,1 @@
+https://raw.githubusercontent.com/t-vash/configguard/docs/contributing-guide/TEST_B64.md
