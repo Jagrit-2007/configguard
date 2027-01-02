@@ -60,8 +60,6 @@ Set up a local environment from the repository root:
 
 ```bash
 python -m venv .venv
-
-python -m pip install -e ".[dev]"
 ```
 
 Activate the virtual environment with the command for your shell:
@@ -82,6 +80,12 @@ source .venv/bin/activate
 
 ```bat
 call .venv/Scripts/activate.bat
+```
+
+Then install the project and its development dependencies:
+
+```bash
+python -m pip install -e ".[dev]"
 ```
 
 Check that the tools are available:
@@ -116,7 +120,7 @@ pytest --version
   pytest
   ```
 
-  pytest is configured to look in `tests/` and to use the `-ra` summary option. The test suite is still being established, so pytest may report that no tests were collected until the initial test modules are merged.
+  pytest is configured to look in `tests/` and to use the `-ra` summary option. The test suite is still being established. Note that "no tests collected" is not a successful test run; once the initial smoke test is merged, pytest should discover and execute it.
 - Include relevant tests when you add or change functionality. Cover positive cases, negative cases, missing or invalid input, and edge cases such as duplicate directives or unsupported syntax where they apply.
 - Do not add new dependencies unless a clear requirement justifies them and a maintainer agrees.
 - Automated tests and code-quality checks are planned to run through GitHub Actions once a workflow is configured. Run the commands locally before you open a pull request.
