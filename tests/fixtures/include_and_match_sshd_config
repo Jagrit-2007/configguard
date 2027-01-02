@@ -1,0 +1,24 @@
+# ConfigGuard fixture: Include and Match
+# Values before Include are the ones a file-only parser can see. Anything the
+# Include pulls in is outside this file, and Match blocks are conditional, so a
+# parser should treat both as REVIEW rather than assume the effective value.
+
+Port 22
+
+PermitRootLogin no
+PermitEmptyPasswords no
+PasswordAuthentication no
+PubkeyAuthentication yes
+
+Include /etc/ssh/sshd_config.d/*.conf
+
+Match User git
+    PasswordAuthentication no
+    PermitRootLogin no
+
+Match Address 192.0.2.0/24
+    PasswordAuthentication yes
+    MaxAuthTries 3
+
+Match all
+    X11Forwarding no

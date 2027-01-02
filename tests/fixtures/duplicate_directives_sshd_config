@@ -1,0 +1,19 @@
+# ConfigGuard fixture: duplicate directives
+# OpenSSH uses the FIRST obtained value for each keyword, so the first
+# occurrence below is the effective one. A parser must not silently take the
+# last value, and a reviewer must be able to see the conflict.
+
+Port 22
+
+PermitRootLogin no
+PermitRootLogin yes
+
+PermitEmptyPasswords no
+
+PasswordAuthentication no
+PasswordAuthentication yes
+
+PubkeyAuthentication yes
+PubkeyAuthentication no
+
+UsePAM yes
