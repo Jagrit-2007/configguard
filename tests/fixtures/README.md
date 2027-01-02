@@ -49,3 +49,35 @@ Only `PermitRootLogin` and `PubkeyAuthentication` of the four, plus `Port` and `
 ### `include_and_match_sshd_config`
 
 All four directives in the global section with compliant values, after an `Include`. Two `Match` blocks then change `PasswordAuthentication` for one user and `PermitRootLogin` for one address range. An included file could override any global value, so all four rules are REVIEW.
+
+The `Include` points at `/etc/ssh/configguard-fixture.d/`, a directory no OpenSSH package creates. It must be empty or absent when the fixture is checked with `sshd`, otherwise the values below can differ.
+
+## Checking the `Match` blocks with `sshd`
+
+`sshd -T` alone prints the global values only. Pass connection parameters with `-C` to evaluate the `Match` blocks. From the repository root, in a throwaway container:
+
+```bash
+docker run --rm -v "$PWD/tests/fixtures:/fixtures:ro" ubuntu:24.04 bash -c '
+  apt-get update -qq && apt-get install -y -qq openssh-server >/dev/null
+  mkdir -p /run/sshd && ssh-keygen -A >/dev/null
+  test ! -e /etc/ssh/configguard-fixture.d || exit 1
+  for c in "" \
+    user=example-admin,host=client.example.invalid,addr=198.51.100.7 \
+    user=example-backup,host=client.example.invalid,addr=198.51.100.7 \
+    user=example-admin,host=client.example.invalid,addr=192.0.2.10; do
+    echo "== ${c:-global}"
+    /usr/sbin/sshd -T -f /fixtures/include_and_match_sshd_config ${c:+-C "$c"} |
+      grep -Ei "^(permitrootlogin|permitemptypasswords|passwordauthentication|pubkeyauthentication) "
+  done'
+```
+
+With OpenSSH 9.6p1:
+
+| Connection | `permitrootlogin` | `passwordauthentication` |
+| --- | --- | --- |
+| none (global) | `no` | `no` |
+| neither block matches | `no` | `no` |
+| user `example-backup` | `no` | `yes` |
+| address `192.0.2.10` | `without-password` | `no` |
+
+`without-password` is how `sshd` prints `prohibit-password`. In all four, `permitemptypasswords` is `no` and `pubkeyauthentication` is `yes`.

@@ -14,5 +14,5 @@ PasswordAuthentication	no
 pubkeyauthentication    yes
 	PermitEmptyPasswords = no
 
-MaxAuthTries 3   # comment after a value (OpenSSH 8.5 or later)
+MaxAuthTries 3   # comment after a value
 X11Forwarding no   

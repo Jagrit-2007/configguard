@@ -1,7 +1,11 @@
 # Synthetic fixture: Include and conditional Match blocks.
-# The included files are not part of this fixture. Because sshd uses the first
+# The Include target is reserved for this fixture and must be empty or absent
+# (see README.md). No included files are part of the fixture. Because sshd uses
+# the first value it reads, anything set in them would override the lines below.
+Include target is reserved for this fixture and must be empty or absent,
+# see README.md. No included files are part of the fixture. Because sshd uses the first
 # value it reads, anything set in them would override the lines below.
-Include /etc/ssh/sshd_config.d/*.conf
+Include /etc/ssh/configguard-fixture.d/*.conf
 
 PermitRootLogin no
 PubkeyAuthentication yes
