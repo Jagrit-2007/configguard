@@ -1,0 +1,10 @@
+# Synthetic fixture: all four baseline directives conflict with the baseline.
+# Deliberately insecure. Do not use on a real server.
+Port 22
+
+PermitRootLogin yes
+PubkeyAuthentication no
+PasswordAuthentication yes
+PermitEmptyPasswords yes
+
+X11Forwarding yes
