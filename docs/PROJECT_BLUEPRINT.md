@@ -211,6 +211,8 @@ The rule loader reads `src/configguard/rules/linux_ssh/baseline.yaml` and valida
 
 The human-readable policy document explains the reason for each expectation. The YAML contains the structured information needed by the application, such as rule identifiers, expected values, matching conditions, assumptions, severity, remediation prerequisites, steps, validation, rollback, and references.
 
+`configguard.baseline.load_linux_ssh_baseline` reads the bundled policy from the installed package and raises `BaselineError` if the format or rule conditions are invalid.
+
 ## 5.6 Stage 6 — Evaluate each rule
 
 The evaluator compares the parsed configuration model with the loaded baseline rules. For a direct setting check, it asks whether the observed value satisfies the rule's expected value or detection condition.
