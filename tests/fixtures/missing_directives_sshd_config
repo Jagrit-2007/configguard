@@ -1,0 +1,7 @@
+# Synthetic fixture: PasswordAuthentication and PermitEmptyPasswords are absent.
+Port 22
+
+PermitRootLogin no
+PubkeyAuthentication yes
+
+X11Forwarding no

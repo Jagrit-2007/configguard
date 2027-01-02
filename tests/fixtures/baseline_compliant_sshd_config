@@ -1,0 +1,14 @@
+# Synthetic fixture: matches all four baseline expectations.
+Port 22
+AddressFamily any
+
+LoginGraceTime 30
+PermitRootLogin no
+MaxAuthTries 3
+
+PubkeyAuthentication yes
+PasswordAuthentication no
+PermitEmptyPasswords no
+
+X11Forwarding no
+PrintMotd no

@@ -1,0 +1,18 @@
+# Synthetic fixture: comments, blank lines and unusual but valid whitespace.
+
+# The commented-out lines below must not be read as settings.
+#PermitRootLogin yes
+    # PasswordAuthentication yes
+
+
+Port 22
+
+    PermitRootLogin no
+PasswordAuthentication	no
+
+	# Keywords are not case-sensitive.
+pubkeyauthentication    yes
+	PermitEmptyPasswords = no
+
+MaxAuthTries 3   # comment after a value
+X11Forwarding no   

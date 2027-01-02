@@ -1,0 +1,19 @@
+# Synthetic fixture: Include and conditional Match blocks.
+# The Include target is reserved for this fixture and must be empty or absent
+# (see README.md). No included files are part of the fixture. Because sshd uses
+# the first value it reads, anything set in them would override the lines below.
+Include target is reserved for this fixture and must be empty or absent,
+# see README.md. No included files are part of the fixture. Because sshd uses the first
+# value it reads, anything set in them would override the lines below.
+Include /etc/ssh/configguard-fixture.d/*.conf
+
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+PermitEmptyPasswords no
+
+Match User example-backup
+    PasswordAuthentication yes
+
+Match Address 192.0.2.0/24
+    PermitRootLogin prohibit-password

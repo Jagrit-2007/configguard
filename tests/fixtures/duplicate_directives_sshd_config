@@ -1,0 +1,16 @@
+# Synthetic fixture: repeated directives. OpenSSH uses the first value it reads.
+Port 22
+
+# Compliant first, conflicting second: sshd uses "no".
+PermitRootLogin no
+PermitRootLogin yes
+
+# Conflicting first, compliant second: sshd uses "yes".
+PasswordAuthentication yes
+PasswordAuthentication no
+
+# Same value twice.
+PubkeyAuthentication yes
+PubkeyAuthentication yes
+
+PermitEmptyPasswords no
