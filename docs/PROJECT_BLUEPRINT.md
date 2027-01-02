@@ -205,6 +205,8 @@ The parser's output is stored in a structured representation. For V1, this model
 
 The model describes what was observed. It does not claim to know whether a Linux account exists, whether a key is installed, or whether a remote login succeeds.
 
+`configguard.openssh.parse_openssh` records the four V1 baseline directives from text, preserving order, source line, and `Match` context. It flags duplicate directives, unsupported value syntax, `Include`, and `Match` boundaries. Assessment of effective OpenSSH settings requires a separate evaluation step.
+
 ## 5.5 Stage 5 — Load the built-in Linux SSH baseline
 
 The rule loader reads `src/configguard/rules/linux_ssh/baseline.yaml` and validates its structure before evaluation. V1 uses one built-in, documented baseline. Users are not selecting arbitrary security policies or supplying custom rule packs in the initial scope.
